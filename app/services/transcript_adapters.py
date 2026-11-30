@@ -270,7 +270,10 @@ def _chatgpt_html_payload(content: bytes) -> bytes:
         except ValueError:
             continue
         tail = source[assignment.end() + end:]
-        if tail.strip() and not tail.lstrip().startswith(";"):
+        if not re.match(
+            r"^[ \t]*(?:$|;|(?:\r?\n(?:\s*(?:$|//|/\*|(?:var|let|const|function)\b))))",
+            tail,
+        ):
             continue
         if isinstance(payload, list) and payload and all(
             isinstance(item, dict) and isinstance(item.get("mapping"), dict)
@@ -287,7 +290,7 @@ def _normalize_chatgpt(
     content: bytes, participant_id: str
 ) -> tuple[dict[str, Any], list[str]]:
     if not zipfile.is_zipfile(io.BytesIO(content)):
-        if content.lstrip().startswith(b"<"):
+        if content.lstrip().startswith((b"<", b"\xef\xbb\xbf<", b"\xff\xfe<\x00", b"\xfe\xff\x00<")):
             content = _chatgpt_html_payload(content)
         return _parse_chatgpt(content, participant_id), []
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
@@ -334,12 +337,17 @@ def _grok_payload(content: bytes) -> tuple[bytes, list[str]]:
 
 
 def _decode_html(content: bytes) -> str:
-    for encoding in ("utf-8-sig", "utf-8", "cp949", "euc-kr"):
+    encodings = ["utf-8-sig", "utf-8", "cp949", "euc-kr"]
+    if content.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encodings = ["utf-16", *encodings]
+    elif b"\x00" in content[:256]:
+        encodings = [*encodings, "utf-16-le", "utf-16-be"]
+    for encoding in encodings:
         try:
             return content.decode(encoding)
         except UnicodeDecodeError:
             continue
-    raise ValueError("Gemini HTML 파일 인코딩을 읽을 수 없습니다.")
+    raise ValueError("HTML 파일 인코딩을 읽을 수 없습니다.")
 
 
 def _gemini_payload(content: bytes) -> tuple[bytes, str | None]:

@@ -11,6 +11,8 @@ from app.services.screenshot_transcripts import ScreenshotExtractionError, Scree
 DEFAULT_MODEL = "gemini-3.8-flash"
 PROMPT_VERSION = "screenshot-transcript-v6"
 MAX_INLINE_REQUEST_BYTES = 20 * 1024 * 1024
+MAX_BATCH_IMAGES = 6
+MAX_BATCH_BYTES = 6 * 1024 * 1024
 SUPPORTED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
 
 EXTRACTION_SCHEMA: dict[str, Any] = {
@@ -240,6 +242,7 @@ class GeminiScreenshotTranscriptExtractor:
 
     @staticmethod
     def _image_batches(images: list[ScreenshotImage]) -> list[list[tuple[int, ScreenshotImage]]]:
+        byte_limit = min(MAX_INLINE_REQUEST_BYTES, MAX_BATCH_BYTES)
         batches: list[list[tuple[int, ScreenshotImage]]] = []
         current: list[tuple[int, ScreenshotImage]] = []
         current_bytes = 0
@@ -250,10 +253,10 @@ class GeminiScreenshotTranscriptExtractor:
         ]
         for index, image in indexed_regions:
             image_bytes = len(image.data)
-            if current and current_bytes + image_bytes >= MAX_INLINE_REQUEST_BYTES:
+            if current and (len(current) >= MAX_BATCH_IMAGES or current_bytes + image_bytes >= byte_limit):
                 batches.append(current)
                 overlap = current[-1]
-                if len(overlap[1].data) + image_bytes < MAX_INLINE_REQUEST_BYTES:
+                if MAX_BATCH_IMAGES >= 2 and len(overlap[1].data) + image_bytes < byte_limit:
                     current = [overlap]
                     current_bytes = len(overlap[1].data)
                 else:

@@ -874,3 +874,33 @@ def test_normalized_result_projects_to_legacy_transcript() -> None:
     assert transcript.parser_version == "adapter-v1"
     assert transcript.plain_text == "user: 질문\nassistant: 응답"
     assert transcript.warnings == ["경고"]
+
+
+def test_chatgpt_html_accepts_asi_newline_after_json_data_and_utf16_bom() -> None:
+    export = [{"id": "conv-asi", "title": "ASI", "current_node": "user",
+               "mapping": {"user": {"parent": None, "message": {"author": {"role": "user"},
+                           "content": {"parts": ["ASI question"]}}}}}]
+    html = (
+        "<html><script>\n      var jsonData = "
+        + json.dumps(export)
+        + "\n      var assetsJson = null\n      function f() {}\n</script></html>"
+    )
+    _, _, normalized, _ = normalize_export("chatgpt", "chat.html", html.encode("utf-8"), "participant-1")
+    assert normalized["sessions"][0]["turns"][0]["content"] == "ASI question"
+
+    _, _, utf16_normalized, _ = normalize_export("chatgpt", "chat.html", html.encode("utf-16"), "participant-1")
+    assert utf16_normalized["sessions"][0]["turns"][0]["content"] == "ASI question"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zipper:
+        zipper.writestr("chat.html", html.encode("utf-16"))
+    _, _, zip_utf16, _ = normalize_export("chatgpt", "export.zip", buf.getvalue(), "participant-1")
+    assert zip_utf16["sessions"][0]["turns"][0]["content"] == "ASI question"
+
+
+@pytest.mark.parametrize("script", [
+    'const jsonData = [{"mapping": {}}]\n.concat([]);',
+    'var jsonData = [{"mapping": {}}] && fallback;',
+])
+def test_chatgpt_html_rejects_trailing_expression_after_newline(script: str) -> None:
+    with pytest.raises(UnsupportedTranscriptError):
+        normalize_export("chatgpt", "chat.html", ("<script>" + script + "</script>").encode(), "participant-1")

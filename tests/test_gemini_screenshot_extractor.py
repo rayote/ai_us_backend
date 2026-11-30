@@ -256,3 +256,37 @@ def test_batch_merge_preserves_provenance_and_lower_confidence_without_mutating_
 def test_batch_merge_does_not_remove_repeated_turns_within_one_batch():
     turn = {"role": "user", "content": "yes", "sourceImageIndexes": [1], "confidence": 1}
     assert GeminiScreenshotTranscriptExtractor._merge_batch_turns([{"turns": [turn, turn]}]) == [turn, turn]
+
+
+def test_splits_batches_when_image_count_exceeds_max_batch_images() -> None:
+    images = [image(f"{index}.jpg", b"1111") for index in range(1, 11)]
+    models = FakeModels(
+        {"turns": [{"role": "user", "content": "first", "sourceImageIndexes": [1], "confidence": 1}]},
+        [{"turns": [{"role": "assistant", "content": "second", "sourceImageIndexes": [10], "confidence": 1}]}],
+    )
+    extractor = GeminiScreenshotTranscriptExtractor(
+        "", client=SimpleNamespace(aio=SimpleNamespace(models=models)), types_module=FakeTypes,
+    )
+
+    result = asyncio.run(extractor.extract(images))
+
+    assert result["extractionMetadata"]["batchCount"] == 2
+    batches = GeminiScreenshotTranscriptExtractor._image_batches(images)
+    assert [index for index, _ in batches[0]] == [1, 2, 3, 4, 5, 6]
+    assert [index for index, _ in batches[1]] == [6, 7, 8, 9, 10]
+
+
+def test_splits_batches_on_max_batch_bytes_and_preserves_solo_large_image(monkeypatch) -> None:
+    monkeypatch.setattr("app.services.gemini_screenshot_extractor.MAX_BATCH_BYTES", 10)
+    monkeypatch.setattr("app.services.gemini_screenshot_extractor.MAX_INLINE_REQUEST_BYTES", 20)
+
+    batches = GeminiScreenshotTranscriptExtractor._image_batches([
+        image("1.jpg", b"1" * 6),
+        image("2.jpg", b"2" * 6),
+    ])
+    assert [[index for index, _ in batch] for batch in batches] == [[1], [2]]
+
+    solo = image("large-valid.jpg", b"x" * 15)
+    GeminiScreenshotTranscriptExtractor._validate_images([solo])
+    solo_batches = GeminiScreenshotTranscriptExtractor._image_batches([solo])
+    assert [[index for index, _ in batch] for batch in solo_batches] == [[1]]
