@@ -904,3 +904,68 @@ def test_chatgpt_html_accepts_asi_newline_after_json_data_and_utf16_bom() -> Non
 def test_chatgpt_html_rejects_trailing_expression_after_newline(script: str) -> None:
     with pytest.raises(UnsupportedTranscriptError):
         normalize_export("chatgpt", "chat.html", ("<script>" + script + "</script>").encode(), "participant-1")
+def test_claude_markdown_zip_parses_dialogue_and_ignores_internal_h3_or_fences() -> None:
+    md_text = """# Claude 대화 제목
+
+### 🙋 사용자 · 0000-00-00 00:00
+
+안녕 클로드
+
+---
+
+### 🤖 Claude · 2026-11-30 14:05
+
+### 1. 내부 소제목
+
+본문입니다.
+
+```markdown
+### 🙋 사용자 · 2026-11-30 14:06
+코드 블록 안의 예시 헤더는 턴으로 분리되지 않아야 합니다.
+```
+
+---
+
+### 🙋 사용자 · 2026-11-30 14:10
+
+고마워!
+
+---
+
+### 🤖 Claude · 2026-11-30 14:11
+
+천만에요!
+"""
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipper:
+        zipper.writestr("claude_chat.md", md_text.encode("utf-8-sig"))
+    source_name, version, normalized, warnings = normalize_export(
+        "claude", "claude_export.zip", archive.getvalue(), "participant-1"
+    )
+    assert (source_name, version) == ("claude-markdown", "claude-markdown-v1")
+    assert normalized["sourceType"] == "claude_export_json"
+    assert normalized["summary"]["totalSessions"] == 1
+    assert normalized["summary"]["totalTurns"] == 4
+    sess = normalized["sessions"][0]
+    assert sess["sessionTitle"] == "Claude 대화 제목"
+    assert sess["originalSessionId"].startswith("markdown-")
+    assert sess["turns"][0]["timestamp"] is None
+    assert sess["turns"][1]["timestamp"] == "2026-11-30T14:05:00+09:00"
+    assert "### 1. 내부 소제목" in sess["turns"][1]["content"]
+    assert "코드 블록 안의 예시 헤더" in sess["turns"][1]["content"]
+    assert not sess["turns"][1]["content"].endswith("---")
+    assert warnings == ["ZIP 내부의 claude_chat.md 파일을 파싱했습니다."]
+
+
+def test_claude_non_dialogue_markdown_zip_raises_unsupported() -> None:
+    notion_md = """# Notion 메모
+
+- 일반 문서입니다.
+![image](shot.png)
+"""
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipper:
+        zipper.writestr("notes/Export.md", notion_md.encode("utf-8"))
+        zipper.writestr("notes/shot.png", b"\x89PNG\r\n\x1a\n")
+    with pytest.raises(UnsupportedTranscriptError):
+        normalize_export("claude", "notion_export.zip", archive.getvalue(), "participant-1")

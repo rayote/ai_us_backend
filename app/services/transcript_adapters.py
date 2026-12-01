@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import re
@@ -17,6 +18,10 @@ KST = ZoneInfo("Asia/Seoul")
 SCHEMA_VERSION = "transcript-v1"
 AI_MODE_PRODUCTS = {"AI 모드", "AI Mode"}
 SEARCH_PRODUCTS = {"Search", "Google 검색", "검색"}
+CLAUDE_MD_HEADING_RE = re.compile(
+    r"^###\s+(?:(🙋)\s*사용자|(🤖)\s*Claude)(?:\s*·\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}))?\s*$"
+)
+CLAUDE_MD_DIVIDER_RE = re.compile(r"^(?:-{3,}|\*{3,}|={3,})$")
 
 
 class UnsupportedTranscriptError(ValueError):
@@ -62,7 +67,15 @@ def normalize_export(
             warnings,
         )
     if "claude" in selected_tool or (not selected_tool and "claude" in name):
-        payload, warnings = _claude_payload(content)
+        source_kind, payload, warnings = _claude_source(content, name)
+        if source_kind == "markdown":
+            normalized, parse_warnings = _parse_claude_markdown(payload, participant_id)
+            return (
+                "claude-markdown",
+                "claude-markdown-v1",
+                normalized,
+                warnings + parse_warnings,
+            )
         normalized, parse_warnings = _parse_claude(payload, participant_id)
         return (
             "claude-json",
@@ -175,9 +188,99 @@ def _is_claude_export(payload: Any) -> bool:
     return True
 
 
+def _is_claude_markdown_candidate(name: str) -> bool:
+    return not _is_macos_metadata(name) and name.lower().endswith((".md", ".markdown"))
+
+
+def _claude_markdown_turns(text: str) -> tuple[str, list[dict[str, Any]]]:
+    preamble: list[str] = []
+    turns: list[dict[str, Any]] = []
+    current_role: str | None = None
+    current_timestamp: str | None = None
+    current_lines: list[str] = []
+    fence_char: str | None = None
+    fence_len = 0
+
+    def _flush() -> None:
+        if current_role is None:
+            return
+        lines = list(current_lines)
+        while lines and (not lines[0].strip() or CLAUDE_MD_DIVIDER_RE.match(lines[0].strip())):
+            lines.pop(0)
+        while lines and (not lines[-1].strip() or CLAUDE_MD_DIVIDER_RE.match(lines[-1].strip())):
+            lines.pop()
+        body = "\n".join(lines).strip()
+        if not body:
+            return
+        turns.append(
+            {
+                "turnId": len(turns) + 1,
+                "role": current_role,
+                "content": body,
+                "contentFormat": "markdown" if current_role == "assistant" else "plainText",
+                "timestamp": current_timestamp,
+                "turnMetadata": None,
+            }
+        )
+
+    for raw_line in text.splitlines():
+        stripped = raw_line.lstrip()
+        fence_match = re.match(r"^(`{3,}|~{3,})(.*)$", stripped)
+        if fence_match:
+            marker, rest = fence_match.group(1), fence_match.group(2)
+            if fence_char is None:
+                if marker[0] == "~" or "`" not in rest:
+                    fence_char, fence_len = marker[0], len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len and not rest.strip():
+                fence_char, fence_len = None, 0
+        if fence_char is None:
+            heading_match = CLAUDE_MD_HEADING_RE.match(raw_line.strip())
+            if heading_match:
+                _flush()
+                current_role = "user" if heading_match.group(1) else "assistant"
+                current_timestamp = _kst_ymd_hm(heading_match.group(3))
+                current_lines = []
+                continue
+        if current_role is None:
+            preamble.append(raw_line)
+        else:
+            current_lines.append(raw_line)
+
+    _flush()
+    title = ""
+    for line in preamble:
+        stripped = line.strip()
+        if stripped.startswith("# ") and not stripped.startswith("##"):
+            title = stripped[2:].strip()
+            break
+    return title, turns
+
+
+def _is_claude_markdown(content: bytes) -> bool:
+    try:
+        text = _decode_html(content)
+    except ValueError:
+        return False
+    _, turns = _claude_markdown_turns(text)
+    return any(turn["role"] == "user" for turn in turns) and any(
+        turn["role"] == "assistant" for turn in turns
+    )
+
+
 def find_claude_export_member(archive: zipfile.ZipFile) -> str:
     candidates = [name for name in archive.namelist() if not _is_macos_metadata(name) and name.lower().endswith(".json")]
     if not candidates:
+        md_candidates = sorted(
+            [
+                member.filename
+                for member in archive.infolist()
+                if not member.is_dir() and _is_claude_markdown_candidate(member.filename)
+            ],
+            key=lambda name: (PurePosixPath(name).name.lower(), name.lower()),
+        )
+        for md_name in md_candidates:
+            if _is_claude_markdown(archive.read(md_name)):
+                return md_name
         _missing_export_source(archive, "ZIP 파일 안에 필수 Claude 대화 JSON이 없습니다.")
     candidates.sort(
         key=lambda name: (
@@ -316,14 +419,22 @@ def _normalize_chatgpt(
         return _summary(participant_id, "chatgpt", "chatgpt_export_json", sessions), warnings
 
 
-def _claude_payload(content: bytes) -> tuple[bytes, list[str]]:
+def _claude_source(content: bytes, filename: str = "") -> tuple[str, bytes, list[str]]:
     if not zipfile.is_zipfile(io.BytesIO(content)):
-        return content, []
+        if filename.lower().endswith((".md", ".markdown")) or _is_claude_markdown(content):
+            return "markdown", content, []
+        return "json", content, []
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
         source_name = find_claude_export_member(archive)
-        return archive.read(source_name), [
+        kind = "markdown" if _is_claude_markdown_candidate(source_name) else "json"
+        return kind, archive.read(source_name), [
             f"ZIP 내부의 {source_name} 파일을 파싱했습니다."
         ]
+
+
+def _claude_payload(content: bytes) -> tuple[bytes, list[str]]:
+    _, payload, warnings = _claude_source(content)
+    return payload, warnings
 
 
 def _grok_payload(content: bytes) -> tuple[bytes, list[str]]:
@@ -724,6 +835,16 @@ def _iso(value: object) -> str | None:
         return None
 
 
+def _kst_ymd_hm(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.strptime(value.strip(), "%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=KST).isoformat()
+
+
 def _iso_datetime(value: object) -> str | None:
     if not isinstance(value, str) or not value:
         return None
@@ -890,6 +1011,25 @@ def _parse_claude(
     return (
         _summary(participant_id, "claude", "claude_export_json", sessions),
         warnings,
+    )
+
+
+def _parse_claude_markdown(
+    content: bytes, participant_id: str
+) -> tuple[dict[str, Any], list[str]]:
+    text = _decode_html(content)
+    title, turns = _claude_markdown_turns(text)
+    if not any(turn["role"] == "user" for turn in turns) or not any(
+        turn["role"] == "assistant" for turn in turns
+    ):
+        raise UnsupportedTranscriptError(
+            "Claude 마크다운 대화 형식을 인식할 수 없습니다."
+        )
+    digest = hashlib.sha256(content).hexdigest()[:12]
+    sessions = [_session("claude", f"markdown-{digest}", title, turns)]
+    return (
+        _summary(participant_id, "claude", "claude_export_json", sessions),
+        [],
     )
 
 
