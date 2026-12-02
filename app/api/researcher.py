@@ -739,8 +739,10 @@ async def _survey_allowlist_groups(request: Request):
 
 @router.get("/survey-allowlists", response_model=list[SurveyAllowlistGroup])
 async def list_survey_allowlists(request: Request, _: str = Depends(require_researcher)):
+    groups = await _survey_allowlist_groups(request)
+    groups.sort(key=lambda group: group["id"] != "t3-elementary-t1-reviewed-20261203")
     return [{"id": group["id"], "label": group["label"], "surveyRound": group["surveyRound"],
-             "total": len(group["participant_ids"])} for group in await _survey_allowlist_groups(request)]
+             "total": len(group["participant_ids"])} for group in groups]
 
 
 @router.get("/survey-allowlists/{group_id}", response_model=SurveyAllowlistReport)

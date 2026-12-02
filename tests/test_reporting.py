@@ -85,7 +85,18 @@ def test_allowlist_report_is_read_only_complete_and_role_protected():
 
     class SettingsRepository:
         async def survey_rounds(self, t1_open):
-            return {"2": {"followup_participant_ids": ["one", "two", "three", "missing"]}}
+            return {
+                "1": {"followup_participant_ids": ["one"]},
+                "2": {"followup_participant_ids": ["one", "two", "three", "missing"]},
+                "3": {
+                    "followup_participant_ids": ["one", "two"],
+                    "followup_groups": [
+                        {"id": "approved", "label": "Approved", "participant_ids": ["one"]},
+                        {"id": "elementary-t1-reviewed-20261203", "label": "Reviewed", "participant_ids": ["two"]},
+                    ],
+                    "tester_participant_ids": ["three"],
+                },
+            }
 
     secret = "test-secret-at-least-thirty-two-bytes"
     app = create_app(Settings("test", None, "ai_us_test", (), secret), participant_account_repository=Accounts(),
@@ -98,7 +109,11 @@ def test_allowlist_report_is_read_only_complete_and_role_protected():
         assert client.get(path, headers=headers("participant")).status_code == 403
         for role in ("admin", "researcher"):
             groups = client.get(path, headers=headers(role)).json()
-            assert groups == [{"id": "t2-ungrouped", "label": "T2 후속 참여 대상자", "surveyRound": 2, "total": 4}]
+            assert [group["id"] for group in groups] == [
+                "t3-elementary-t1-reviewed-20261203", "t1-ungrouped", "t2-ungrouped",
+                "t3-approved", "t3-testing-accounts",
+            ]
+            assert groups[2] == {"id": "t2-ungrouped", "label": "T2 후속 참여 대상자", "surveyRound": 2, "total": 4}
             report = client.get(path + "/t2-ungrouped", headers=headers(role))
             assert report.status_code == 200
             result = report.json()
