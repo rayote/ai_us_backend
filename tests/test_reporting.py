@@ -91,6 +91,7 @@ def test_allowlist_report_is_read_only_complete_and_role_protected():
                 "3": {
                     "followup_participant_ids": ["one", "two"],
                     "followup_groups": [
+                        {"id": "additional-middle", "label": "T3 추가 명단 · 중등", "participant_ids": ["one"]},
                         {"id": "approved", "label": "Approved", "participant_ids": ["one"]},
                         {"id": "elementary-t1-reviewed-20261203", "label": "Reviewed", "participant_ids": ["two"]},
                     ],
@@ -110,10 +111,11 @@ def test_allowlist_report_is_read_only_complete_and_role_protected():
         for role in ("admin", "researcher"):
             groups = client.get(path, headers=headers(role)).json()
             assert [group["id"] for group in groups] == [
+                "t3-additional-middle",
                 "t3-elementary-t1-reviewed-20261203", "t1-ungrouped", "t2-ungrouped",
                 "t3-approved", "t3-testing-accounts",
             ]
-            assert groups[2] == {"id": "t2-ungrouped", "label": "T2 후속 참여 대상자", "surveyRound": 2, "total": 4}
+            assert groups[3] == {"id": "t2-ungrouped", "label": "T2 후속 참여 대상자", "surveyRound": 2, "total": 4}
             report = client.get(path + "/t2-ungrouped", headers=headers(role))
             assert report.status_code == 200
             result = report.json()
