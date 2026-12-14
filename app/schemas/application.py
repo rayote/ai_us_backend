@@ -97,6 +97,18 @@ class ParticipationSettings(BaseModel):
     updated_by: str | None = Field(default=None, alias="updatedBy")
 
 
+class SurveyAllowlistSettings(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    survey_allowlist_closed: StrictBool = Field(default=False, alias="surveyAllowlistClosed")
+    survey_allowlist_closed_updated_at: datetime | None = Field(default=None, alias="surveyAllowlistClosedUpdatedAt")
+    survey_allowlist_closed_updated_by: str | None = Field(default=None, alias="surveyAllowlistClosedUpdatedBy")
+
+
+class SurveyAllowlistSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    survey_allowlist_closed: StrictBool = Field(alias="surveyAllowlistClosed")
+
+
 class ParticipationSettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     participation_paused: StrictBool = Field(alias="participationPaused")

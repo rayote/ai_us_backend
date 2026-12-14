@@ -831,6 +831,7 @@ def test_t1_school_allowlist_allows_submission_without_reopening_signup_or_t3(un
     from app.schemas.survey import SurveyDefinitionSummary, SurveyProgressRecord
 
     class SettingsRepository:
+        allowlist_closed = False
         records = {
             "1": {"configuration_id": "parts", "is_open": False, "period_ended": True,
                   "followup_participant_ids": ["participant-1"],
@@ -841,7 +842,7 @@ def test_t1_school_allowlist_allows_submission_without_reopening_signup_or_t3(un
         }
 
         async def participation_settings(self):
-            return {"participation_paused": True}
+            return {"participation_paused": True, "survey_allowlist_closed": self.allowlist_closed}
 
         async def survey_rounds(self, t1_open):
             return self.records
@@ -907,6 +908,18 @@ def test_t1_school_allowlist_allows_submission_without_reopening_signup_or_t3(un
             assert asyncio.run(worker.process_one())
         assert client.get(status_path, headers=headers).json()["completedRounds"] == [1]
         assert client.get(status_path, headers=headers).json()["chatSubmissionAllowed"] is chat_consent
+        settings_repository.allowlist_closed = True
+        closed = client.get(status_path, headers=headers).json()
+        assert closed["surveyAllowlistMember"] is True
+        assert closed["completedRounds"] == [1]
+        assert closed["chatSubmissionAllowed"] is chat_consent
+        assert closed["surveyRoundsOpen"]["1"] is False
+        assert client.get("/api/v1/participant/survey-configurations/1", headers=headers).json() == []
+        assert client.put("/api/v1/survey-progress", headers=headers, json=draft).status_code == 403
+        assert client.post("/api/v1/survey-responses", headers=headers, json={**payload, "submissionId": "allowlist-closed"}).status_code == 403
+        assert not asyncio.run(worker.process_one())
+        settings_repository.allowlist_closed = False
+        assert client.get(status_path, headers=headers).json()["surveyRoundsOpen"]["1"] is True
         if unlimited:
             assert settings_repository.records["1"]["followup_deadline"] is None
             assert client.get(status_path, headers=headers).json()["surveyRoundsOpen"]["1"]
@@ -989,12 +1002,17 @@ def test_closed_t3_opens_only_for_registered_testers_and_lists_them_separately()
     for identifier in ("tester-kid", "tester-teen"):
         resolved = participant_survey_rounds(records, identifier, True, True)
         assert resolved["3"]["is_open"] and not resolved["1"]["is_open"]
+        assert not participant_survey_rounds(records, identifier, True, True, allowlist_closed=True)["3"]["is_open"]
+    for identifier in ("t3-member", "t3-ungrouped-member"):
+        assert participant_survey_rounds(grouped_records, identifier, True, True)["3"]["is_open"]
+        assert not participant_survey_rounds(grouped_records, identifier, True, True, allowlist_closed=True)["3"]["is_open"]
     assert not participant_survey_rounds(records, "tester-kid", False, True)["3"]["is_open"]
     assert not participant_survey_rounds(records, "ordinary", True, True)["3"]["is_open"]
     records["3"]["period_ended"] = True
     assert not participant_survey_rounds(records, "tester-kid", True, True)["3"]["is_open"]
     records["3"].update(period_ended=False, is_open=True)
     assert participant_survey_rounds(records, "ordinary", True, True)["3"]["is_open"]
+    assert participant_survey_rounds(records, "ordinary", True, True, allowlist_closed=True)["3"]["is_open"]
     assert not participant_survey_rounds(records, "tester-kid", True, True)["3"]["is_open"]
 
 

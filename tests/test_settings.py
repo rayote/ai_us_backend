@@ -92,6 +92,21 @@ def test_admin_pause_is_dynamic_audited_and_read_only_for_researchers():
         assert collection.document["survey_rounds"] == {"2": {"is_open": True}}
         assert client.put(path, headers=headers("admin"), json={"participationPaused": False}).status_code == 200
         assert client.get("/api/v1/applications/status").json()["participationPaused"] is False
+        allowlist_path = "/api/v1/admin/survey-allowlist-settings"
+        allowlist_read = "/api/v1/researcher/survey-allowlist-settings"
+        assert client.get(allowlist_read).status_code == 401
+        assert client.get(allowlist_read, headers=headers("researcher")).json()["surveyAllowlistClosed"] is False
+        assert client.put(allowlist_path, headers=headers("researcher"), json={"surveyAllowlistClosed": True}).status_code == 403
+        assert client.put(allowlist_path, headers=headers("admin"), json={"surveyAllowlistClosed": "true"}).status_code == 422
+        closed = client.put(allowlist_path, headers=headers("admin"), json={"surveyAllowlistClosed": True})
+        assert closed.status_code == 200
+        assert closed.json()["surveyAllowlistClosed"] is True
+        assert closed.json()["surveyAllowlistClosedUpdatedBy"] == "admin-1"
+        assert closed.json()["surveyAllowlistClosedUpdatedAt"]
+        assert client.get(allowlist_read, headers=headers("researcher")).json() == closed.json()
+        assert client.get("/api/v1/applications/status").json()["participationPaused"] is False
+        assert collection.document["survey_rounds"] == {"2": {"is_open": True}}
+        assert client.put(allowlist_path, headers=headers("admin"), json={"surveyAllowlistClosed": False}).json()["surveyAllowlistClosed"] is False
         app.state.application_settings_repository = None
         assert client.get("/api/v1/applications/status").status_code == 503
         assert client.get("/api/v1/researcher/participation-settings", headers=headers("admin")).status_code == 503

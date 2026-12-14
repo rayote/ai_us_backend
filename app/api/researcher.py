@@ -27,6 +27,7 @@ from app.schemas.application import (
     ApplicationRecord,
     ApplicationSettings,
     ParticipationSettings,
+    SurveyAllowlistSettings,
     ChatConsentLookup,
     ChatConsentUpdate,
     SurveyRoundSetting,
@@ -725,6 +726,13 @@ async def get_participation_settings(
     _: str = Depends(require_researcher),
 ) -> ParticipationSettings:
     return ParticipationSettings(**await participation_settings(request))
+
+
+@router.get("/survey-allowlist-settings", response_model=SurveyAllowlistSettings)
+async def get_survey_allowlist_settings(
+    request: Request, _: str = Depends(require_researcher),
+) -> SurveyAllowlistSettings:
+    return SurveyAllowlistSettings(**await participation_settings(request))
 
 
 async def _survey_allowlist_groups(request: Request):

@@ -69,10 +69,14 @@ async def _participant_rounds(request: Request, participant_id: str):
         request.app.state.settings.t1_submissions_open,
         getattr(request.app.state, "survey_definition_repository", None),
     )
-    paused = (await participation_settings(request))["participation_paused"]
+    settings = await participation_settings(request)
+    paused = settings["participation_paused"]
     participants = _participant_repository(request)
     account = await participants.find_by_id(participant_id) if participants else None
-    return participant_survey_rounds(rounds, participant_id, account is not None, paused), paused
+    return participant_survey_rounds(
+        rounds, participant_id, account is not None, paused,
+        allowlist_closed=settings.get("survey_allowlist_closed", False),
+    ), paused
 
 
 async def _require_survey_access(

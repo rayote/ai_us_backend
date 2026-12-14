@@ -25,6 +25,8 @@ async def participation_settings(request: Request) -> dict:
         record = await repository.participation_settings()
         if not isinstance(record, dict) or type(record.get("participation_paused")) is not bool:
             raise ValueError("Invalid participation pause setting")
+        if type(record.get("survey_allowlist_closed", False)) is not bool:
+            raise ValueError("Invalid survey allowlist closure setting")
     except Exception as error:
         raise HTTPException(status_code=503, detail="접수 상태를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요.") from error
     request.state.participation_settings = record

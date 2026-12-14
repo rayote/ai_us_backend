@@ -4,6 +4,8 @@ from app.api.auth import require_admin
 from app.schemas.application import (
     ApplicationSettings,
     ApplicationSettingsUpdate,
+    SurveyAllowlistSettings,
+    SurveyAllowlistSettingsUpdate,
     ParticipationSettings,
     ParticipationSettingsUpdate,
     SurveyRoundSetting,
@@ -148,6 +150,20 @@ async def update_participation_settings(
     except Exception as error:
         raise HTTPException(status_code=503, detail="접수 설정을 저장하지 못했습니다. 상태를 다시 확인해 주세요.") from error
     return ParticipationSettings(**record)
+
+
+@router.put("/survey-allowlist-settings", response_model=SurveyAllowlistSettings)
+async def update_survey_allowlist_settings(
+    settings_update: SurveyAllowlistSettingsUpdate,
+    request: Request,
+    admin_id: str = Depends(require_admin),
+) -> SurveyAllowlistSettings:
+    repository = _application_settings_repository(request)
+    try:
+        record = await repository.set_survey_allowlist_closed(settings_update.survey_allowlist_closed, admin_id)
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="허용 명단 접수 설정을 확인하지 못했습니다. 새로고침해 주세요.") from error
+    return SurveyAllowlistSettings(**record)
 
 
 @router.put("/survey-round-settings/{survey_round}", response_model=SurveyRoundSetting)

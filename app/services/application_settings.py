@@ -10,6 +10,8 @@ class ApplicationSettingsRepository(Protocol):
 
     async def set_participation_paused(self, paused: bool, updated_by: str) -> dict[str, Any]: ...
 
+    async def set_survey_allowlist_closed(self, closed: bool, updated_by: str) -> dict[str, Any]: ...
+
     async def auto_approval_enabled(self) -> bool: ...
 
     async def set_auto_approval(self, enabled: bool, updated_by: str) -> bool: ...
@@ -127,6 +129,8 @@ def participant_survey_rounds(
     existing_participant: bool,
     paused: bool,
     now: datetime | None = None,
+    *,
+    allowlist_closed: bool = False,
 ) -> dict[str, dict[str, Any]]:
     current_time = now or datetime.now(UTC)
     t1_members = records.get("1", {}).get("followup_participant_ids", [])
@@ -164,12 +168,12 @@ def participant_survey_rounds(
             allowed, state = False, "closed"
         if key == "3":
             tester = participant_id in record.get("tester_participant_ids", [])
-            if not allowed and not record["is_open"] and tester and existing_participant and configured and not record.get("period_ended"):
+            if not allowlist_closed and not allowed and not record["is_open"] and tester and existing_participant and configured and not record.get("period_ended"):
                 allowed, state = True, "open"
                 tester_access = True
             elif tester and not listed and record["is_open"]:
                 allowed, state = False, "closed"
-        if key == "4":
+        if key == "4" or (allowlist_closed and "followup_participant_ids" in record):
             allowed, state = False, "closed"
         result[key] = {**record, "is_open": allowed, "state": state, "tester_access": tester_access}
     return result
@@ -223,16 +227,24 @@ class MongoApplicationSettingsRepository:
             projection={
                 "_id": 0, "participation_paused": 1,
                 "participation_paused_updated_at": 1, "participation_paused_updated_by": 1,
+                "survey_allowlist_closed": 1, "survey_allowlist_closed_updated_at": 1,
+                "survey_allowlist_closed_updated_by": 1,
             },
         )
         document = document or {}
         paused = document.get("participation_paused", False)
         if type(paused) is not bool:
             raise ValueError("Invalid participation pause setting")
+        closed = document.get("survey_allowlist_closed", False)
+        if type(closed) is not bool:
+            raise ValueError("Invalid survey allowlist closure setting")
         return {
             "participation_paused": paused,
             "updated_at": document.get("participation_paused_updated_at"),
             "updated_by": document.get("participation_paused_updated_by"),
+            "survey_allowlist_closed": closed,
+            "survey_allowlist_closed_updated_at": document.get("survey_allowlist_closed_updated_at"),
+            "survey_allowlist_closed_updated_by": document.get("survey_allowlist_closed_updated_by"),
         }
 
     async def set_participation_paused(self, paused: bool, updated_by: str) -> dict[str, Any]:
@@ -247,6 +259,18 @@ class MongoApplicationSettingsRepository:
             upsert=True,
         )
         return {"participation_paused": paused, "updated_at": updated_at, "updated_by": updated_by}
+
+    async def set_survey_allowlist_closed(self, closed: bool, updated_by: str) -> dict[str, Any]:
+        await self._collection.update_one(
+            {"_id": self._DOCUMENT_ID},
+            {"$set": {
+                "survey_allowlist_closed": closed,
+                "survey_allowlist_closed_updated_at": datetime.now(UTC),
+                "survey_allowlist_closed_updated_by": updated_by,
+            }},
+            upsert=True,
+        )
+        return await self.participation_settings()
 
     async def auto_approval_enabled(self) -> bool:
         document = await self._collection.find_one({"_id": self._DOCUMENT_ID})
