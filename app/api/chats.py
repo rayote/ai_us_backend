@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from uuid import uuid4
 
 from app.api.auth import _participant_id
-from app.api.applications import participation_settings
+from app.api.applications import CHAT_SUBMISSIONS_PAUSED_NOTICE, participation_settings
 from app.api.survey import _survey_status
 from app.schemas.chat import (
     ChatSubmissionAccepted,
@@ -63,7 +63,10 @@ async def _require_completed_survey(request: Request, participant_id: str) -> in
 async def _chat_submission_participant(
     request: Request, participant_id: str = Depends(_participant_id)
 ) -> AsyncIterator[tuple[str, int]]:
-    if not (await participation_settings(request))["participation_paused"]:
+    settings = await participation_settings(request)
+    if settings.get("chat_submissions_paused", False):
+        raise HTTPException(status_code=403, detail=CHAT_SUBMISSIONS_PAUSED_NOTICE)
+    if not settings["participation_paused"]:
         completed_round = await _require_completed_survey(request, participant_id)
         yield participant_id, completed_round
         return

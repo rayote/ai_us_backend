@@ -12,6 +12,8 @@ router = APIRouter(prefix="/api/v1/applications", tags=["applications"])
 
 PARTICIPATION_NOTICE_TITLE = "[안내] 설문 접수 일시 중단"
 PARTICIPATION_NOTICE = "신규 참여 신청은 중단되었습니다. 기존 참가자는 로그인 후 허용된 후속 설문에 참여할 수 있으며, 설문을 한 회차 이상 완료하고 동의한 경우 대화문을 추가 제출할 수 있습니다."
+CHAT_SUBMISSIONS_PAUSED_NOTICE = "대화문 신규 제출이 일시 중단되었습니다. 기존 제출 내역은 로그인 후 확인할 수 있습니다."
+PARTICIPATION_NOTICE_CHAT_PAUSED = "신규 참여 신청은 중단되었습니다. 기존 참가자는 로그인 후 허용된 후속 설문에 참여할 수 있습니다. " + CHAT_SUBMISSIONS_PAUSED_NOTICE
 
 
 async def participation_settings(request: Request) -> dict:
@@ -27,6 +29,8 @@ async def participation_settings(request: Request) -> dict:
             raise ValueError("Invalid participation pause setting")
         if type(record.get("survey_allowlist_closed", False)) is not bool:
             raise ValueError("Invalid survey allowlist closure setting")
+        if type(record.get("chat_submissions_paused", False)) is not bool:
+            raise ValueError("Invalid chat submission pause setting")
     except Exception as error:
         raise HTTPException(status_code=503, detail="접수 상태를 확인하지 못했습니다. 잠시 후 다시 확인해 주세요.") from error
     request.state.participation_settings = record
@@ -34,16 +38,21 @@ async def participation_settings(request: Request) -> dict:
 
 
 async def require_participation_open(request: Request) -> None:
-    if (await participation_settings(request))["participation_paused"]:
-        raise HTTPException(status_code=403, detail=PARTICIPATION_NOTICE)
+    settings = await participation_settings(request)
+    if settings["participation_paused"]:
+        notice = PARTICIPATION_NOTICE_CHAT_PAUSED if settings.get("chat_submissions_paused", False) else PARTICIPATION_NOTICE
+        raise HTTPException(status_code=403, detail=notice)
 
 
 @router.get("/status")
 async def participation_admission_status(request: Request):
+    settings = await participation_settings(request)
+    chat_paused = settings.get("chat_submissions_paused", False)
     return {
-        "participationPaused": (await participation_settings(request))["participation_paused"],
+        "participationPaused": settings["participation_paused"],
+        "chatSubmissionsPaused": chat_paused,
         "noticeTitle": PARTICIPATION_NOTICE_TITLE,
-        "notice": PARTICIPATION_NOTICE,
+        "notice": PARTICIPATION_NOTICE_CHAT_PAUSED if chat_paused else PARTICIPATION_NOTICE,
     }
 
 

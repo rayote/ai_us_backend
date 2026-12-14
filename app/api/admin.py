@@ -4,6 +4,8 @@ from app.api.auth import require_admin
 from app.schemas.application import (
     ApplicationSettings,
     ApplicationSettingsUpdate,
+    ChatSubmissionSettings,
+    ChatSubmissionSettingsUpdate,
     SurveyAllowlistSettings,
     SurveyAllowlistSettingsUpdate,
     ParticipationSettings,
@@ -150,6 +152,20 @@ async def update_participation_settings(
     except Exception as error:
         raise HTTPException(status_code=503, detail="접수 설정을 저장하지 못했습니다. 상태를 다시 확인해 주세요.") from error
     return ParticipationSettings(**record)
+
+
+@router.put("/chat-submission-settings", response_model=ChatSubmissionSettings)
+async def update_chat_submission_settings(
+    settings_update: ChatSubmissionSettingsUpdate,
+    request: Request,
+    admin_id: str = Depends(require_admin),
+) -> ChatSubmissionSettings:
+    repository = _application_settings_repository(request)
+    try:
+        record = await repository.set_chat_submissions_paused(settings_update.chat_submissions_paused, admin_id)
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="대화문 제출 설정을 저장하지 못했습니다. 상태를 다시 확인해 주세요.") from error
+    return ChatSubmissionSettings(**record)
 
 
 @router.put("/survey-allowlist-settings", response_model=SurveyAllowlistSettings)

@@ -30,6 +30,7 @@ from app.schemas.application import (
     SurveyAllowlistSettings,
     ChatConsentLookup,
     ChatConsentUpdate,
+    ChatSubmissionSettings,
     SurveyRoundSetting,
 )
 from app.schemas.chat import (
@@ -726,6 +727,13 @@ async def get_participation_settings(
     _: str = Depends(require_researcher),
 ) -> ParticipationSettings:
     return ParticipationSettings(**await participation_settings(request))
+
+
+@router.get("/chat-submission-settings", response_model=ChatSubmissionSettings)
+async def get_chat_submission_settings(
+    request: Request, _: str = Depends(require_researcher),
+) -> ChatSubmissionSettings:
+    return ChatSubmissionSettings(**await participation_settings(request))
 
 
 @router.get("/survey-allowlist-settings", response_model=SurveyAllowlistSettings)

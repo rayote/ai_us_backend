@@ -515,9 +515,10 @@ def _app(
 
     class AdmissionSettings:
         paused = False
+        chat_paused = False
 
         async def participation_settings(self):
-            return {"participation_paused": self.paused}
+            return {"participation_paused": self.paused, "chat_submissions_paused": self.chat_paused}
 
         async def survey_rounds(self, t1_open):
             return default_survey_rounds(t1_open)
@@ -914,6 +915,21 @@ def test_paused_participation_keeps_login_and_allows_additional_chat_submission(
         assert status["chatSubmissionAllowed"] is True
         payload["submissionId"] = "pause-second"
         assert client.post("/api/v1/chat-submissions/uploads", headers=headers, data=payload, files=files).status_code == 202
+        assert len(submissions.submissions) == len(uploads.files) == 2
+
+        app.state.application_settings_repository.chat_paused = True
+        payload["submissionId"] = "after-chat-closure"
+        for paused in (True, False):
+            app.state.application_settings_repository.paused = paused
+            assert client.get("/api/v1/applications/status").json()["chatSubmissionsPaused"] is True
+            status = client.get("/api/v1/participant/survey-status", headers=headers).json()
+            assert status["chatSubmissionsPaused"] is True
+            assert status["completedRounds"] == [1]
+            assert status["chatSubmissionAllowed"] is False
+            rejected = client.post("/api/v1/chat-submissions/uploads", headers=headers, data=payload, files=files)
+            assert rejected.status_code == 403
+            assert rejected.json()["detail"] == status["chatSubmissionUnavailableReason"]
+            assert client.get("/api/v1/chat-submissions/mine", headers=headers).status_code == 200
         assert len(submissions.submissions) == len(uploads.files) == 2
 
 

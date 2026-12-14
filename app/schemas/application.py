@@ -97,6 +97,18 @@ class ParticipationSettings(BaseModel):
     updated_by: str | None = Field(default=None, alias="updatedBy")
 
 
+class ChatSubmissionSettings(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+    chat_submissions_paused: StrictBool = Field(default=False, alias="chatSubmissionsPaused")
+    chat_submissions_paused_updated_at: datetime | None = Field(default=None, serialization_alias="updatedAt")
+    chat_submissions_paused_updated_by: str | None = Field(default=None, serialization_alias="updatedBy")
+
+
+class ChatSubmissionSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    chat_submissions_paused: StrictBool = Field(alias="chatSubmissionsPaused")
+
+
 class SurveyAllowlistSettings(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     survey_allowlist_closed: StrictBool = Field(default=False, alias="surveyAllowlistClosed")

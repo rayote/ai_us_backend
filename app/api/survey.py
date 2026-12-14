@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from app.api.applications import PARTICIPATION_NOTICE, participation_settings
+from app.api.applications import (
+    CHAT_SUBMISSIONS_PAUSED_NOTICE,
+    PARTICIPATION_NOTICE,
+    PARTICIPATION_NOTICE_CHAT_PAUSED,
+    participation_settings,
+)
 from app.api.auth import _participant_id
 from app.schemas.survey import (
     ParticipantSurveyProgress,
@@ -169,9 +174,11 @@ async def _survey_status(request: Request, participant_id: str) -> dict[str, obj
                 completed_rounds.append(survey_round)
                 break
     rounds, paused = await _participant_rounds(request, participant_id)
+    chat_paused = (await participation_settings(request)).get("chat_submissions_paused", False)
+    notice = PARTICIPATION_NOTICE_CHAT_PAUSED if chat_paused else PARTICIPATION_NOTICE
     chat_allowed = False
-    chat_reason = "설문을 한 회차 이상 완료한 후 제출할 수 있습니다."
-    if paused and completed_rounds:
+    chat_reason = CHAT_SUBMISSIONS_PAUSED_NOTICE if chat_paused else "설문을 한 회차 이상 완료한 후 제출할 수 있습니다."
+    if not chat_paused and paused and completed_rounds:
         participants = _participant_repository(request)
         account = await participants.find_by_id(participant_id) if participants else None
         if account is not None and account.chat_consent:
@@ -181,9 +188,10 @@ async def _survey_status(request: Request, participant_id: str) -> dict[str, obj
             chat_reason = "대화문 제출 동의가 필요합니다."
     return {
         "participationPaused": paused,
-        "participationNotice": PARTICIPATION_NOTICE if paused else "",
-        "chatSubmissionAllowed": chat_allowed if paused else None,
-        "chatSubmissionUnavailableReason": chat_reason if paused else "",
+        "participationNotice": notice if paused else "",
+        "chatSubmissionsPaused": chat_paused,
+        "chatSubmissionAllowed": chat_allowed if paused or chat_paused else None,
+        "chatSubmissionUnavailableReason": chat_reason if paused or chat_paused else "",
         "completedVersionsByRound": versions_by_round,
         "completedRounds": completed_rounds,
         "t1SubmissionsOpen": rounds["1"]["is_open"],

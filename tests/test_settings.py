@@ -107,6 +107,24 @@ def test_admin_pause_is_dynamic_audited_and_read_only_for_researchers():
         assert client.get("/api/v1/applications/status").json()["participationPaused"] is False
         assert collection.document["survey_rounds"] == {"2": {"is_open": True}}
         assert client.put(allowlist_path, headers=headers("admin"), json={"surveyAllowlistClosed": False}).json()["surveyAllowlistClosed"] is False
+        chat_path = "/api/v1/admin/chat-submission-settings"
+        chat_read = "/api/v1/researcher/chat-submission-settings"
+        assert client.get(chat_read).status_code == 401
+        assert client.get(chat_read, headers=headers("researcher")).json()["chatSubmissionsPaused"] is False
+        assert client.put(chat_path, headers=headers("researcher"), json={"chatSubmissionsPaused": True}).status_code == 403
+        assert client.put(chat_path, headers=headers("admin"), json={"chatSubmissionsPaused": "true"}).status_code == 422
+        chat_paused = client.put(chat_path, headers=headers("admin"), json={"chatSubmissionsPaused": True})
+        assert chat_paused.status_code == 200
+        assert chat_paused.json()["chatSubmissionsPaused"] is True
+        assert chat_paused.json()["updatedBy"] == "admin-1"
+        assert chat_paused.json()["updatedAt"]
+        assert client.get(chat_read, headers=headers("researcher")).json() == chat_paused.json()
+        public = client.get("/api/v1/applications/status").json()
+        assert public["chatSubmissionsPaused"] is True
+        assert public["participationPaused"] is False
+        assert collection.document["survey_allowlist_closed"] is False
+        assert collection.document["survey_rounds"] == {"2": {"is_open": True}}
+        assert client.put(chat_path, headers=headers("admin"), json={"chatSubmissionsPaused": False}).json()["chatSubmissionsPaused"] is False
         app.state.application_settings_repository = None
         assert client.get("/api/v1/applications/status").status_code == 503
         assert client.get("/api/v1/researcher/participation-settings", headers=headers("admin")).status_code == 503

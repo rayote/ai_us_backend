@@ -12,6 +12,8 @@ class ApplicationSettingsRepository(Protocol):
 
     async def set_survey_allowlist_closed(self, closed: bool, updated_by: str) -> dict[str, Any]: ...
 
+    async def set_chat_submissions_paused(self, paused: bool, updated_by: str) -> dict[str, Any]: ...
+
     async def auto_approval_enabled(self) -> bool: ...
 
     async def set_auto_approval(self, enabled: bool, updated_by: str) -> bool: ...
@@ -229,6 +231,8 @@ class MongoApplicationSettingsRepository:
                 "participation_paused_updated_at": 1, "participation_paused_updated_by": 1,
                 "survey_allowlist_closed": 1, "survey_allowlist_closed_updated_at": 1,
                 "survey_allowlist_closed_updated_by": 1,
+                "chat_submissions_paused": 1, "chat_submissions_paused_updated_at": 1,
+                "chat_submissions_paused_updated_by": 1,
             },
         )
         document = document or {}
@@ -245,6 +249,9 @@ class MongoApplicationSettingsRepository:
             "survey_allowlist_closed": closed,
             "survey_allowlist_closed_updated_at": document.get("survey_allowlist_closed_updated_at"),
             "survey_allowlist_closed_updated_by": document.get("survey_allowlist_closed_updated_by"),
+            "chat_submissions_paused": document.get("chat_submissions_paused", False),
+            "chat_submissions_paused_updated_at": document.get("chat_submissions_paused_updated_at"),
+            "chat_submissions_paused_updated_by": document.get("chat_submissions_paused_updated_by"),
         }
 
     async def set_participation_paused(self, paused: bool, updated_by: str) -> dict[str, Any]:
@@ -271,6 +278,18 @@ class MongoApplicationSettingsRepository:
             upsert=True,
         )
         return await self.participation_settings()
+
+    async def set_chat_submissions_paused(self, paused: bool, updated_by: str) -> dict[str, Any]:
+        updated_at = datetime.now(UTC)
+        record = {
+            "chat_submissions_paused": paused,
+            "chat_submissions_paused_updated_at": updated_at,
+            "chat_submissions_paused_updated_by": updated_by,
+        }
+        await self._collection.update_one(
+            {"_id": self._DOCUMENT_ID}, {"$set": record}, upsert=True,
+        )
+        return record
 
     async def auto_approval_enabled(self) -> bool:
         document = await self._collection.find_one({"_id": self._DOCUMENT_ID})
