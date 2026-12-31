@@ -513,13 +513,14 @@ def find_gemini_export_member(archive: zipfile.ZipFile) -> str:
                 raise UnsupportedTranscriptError("Gemini 안내 HTML 외의 자료 구조를 확인해야 합니다.")
     if source_name is None:
         verified = []
+        custom_verified = []
         other_products = set()
         for name in candidates:
-            if PurePosixPath(name).name.lower().replace(" ", "") not in {"myactivity.html", "내활동.html"}:
-                continue
+            is_std = PurePosixPath(name).name.lower().replace(" ", "") in {"myactivity.html", "내활동.html"}
             parser = _GeminiTakeoutParser()
             parser.feed(_decode_html(archive.read(name)))
-            other_products.update(parser.products)
+            if is_std:
+                other_products.update(parser.products)
             gemini_products = parser.products and all(
                 re.fullmatch(r"(?:Gemini|Bard)(?:\s+Apps?|\s+앱)?", product, re.IGNORECASE)
                 for product in parser.products
@@ -528,10 +529,15 @@ def find_gemini_export_member(archive: zipfile.ZipFile) -> str:
                 AI_MODE_PRODUCTS | SEARCH_PRODUCTS
             )
             if parser.activities and (gemini_products or ai_mode_products):
-                verified.append(name)
+                if is_std:
+                    verified.append(name)
+                else:
+                    custom_verified.append(name)
         if len(verified) == 1:
             source_name = verified[0]
-        elif not verified and other_products and all(
+        elif not verified and len(custom_verified) == 1:
+            source_name = custom_verified[0]
+        elif not verified and not custom_verified and other_products and all(
             product in {"Gmail", "Search", "YouTube", "Google 검색", "검색"}
             for product in other_products
         ):

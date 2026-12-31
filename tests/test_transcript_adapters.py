@@ -969,3 +969,47 @@ def test_claude_non_dialogue_markdown_zip_raises_unsupported() -> None:
         zipper.writestr("notes/shot.png", b"\x89PNG\r\n\x1a\n")
     with pytest.raises(UnsupportedTranscriptError):
         normalize_export("claude", "notion_export.zip", archive.getvalue(), "participant-1")
+
+
+def test_gemini_zip_selects_renamed_verified_activity_html() -> None:
+    html = """
+    <html><body>
+      <div class="outer-cell">
+        <div class="header-cell">Gemini 앱</div>
+        <div class="content-cell">
+          작성한 프롬프트: 안녕<br/>
+          2026. 11. 1. 오전 10:00:00 KST<br/>
+          <p>안녕하세요!</p>
+        </div>
+      </div>
+    </body></html>
+    """
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zipper:
+        zipper.writestr("export_renamed_01.html", html)
+    parser_name, _, normalized, warnings = normalize_export(
+        "gemini", "renamed.zip", buffer.getvalue(), "participant-renamed"
+    )
+    assert parser_name == "gemini-takeout-html"
+    assert normalized["summary"]["totalSessions"] == 1
+    assert normalized["summary"]["totalTurns"] == 2
+    assert any("export_renamed_01.html" in w for w in warnings)
+
+
+def test_gemini_zip_rejects_renamed_non_gemini_html() -> None:
+    html = """
+    <html><body>
+      <div class="outer-cell">
+        <div class="header-cell">YouTube</div>
+        <div class="content-cell">
+          Watched Video<br/>
+          2026. 11. 1. 오전 10:00:00 KST
+        </div>
+      </div>
+    </body></html>
+    """
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zipper:
+        zipper.writestr("youtube_renamed.html", html)
+    with pytest.raises(UnsupportedTranscriptError):
+        normalize_export("gemini", "youtube.zip", buffer.getvalue(), "participant-yt")
